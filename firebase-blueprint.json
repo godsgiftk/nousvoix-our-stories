@@ -1,0 +1,471 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User role preferences and token wallet state for NousVoix, Our Stories.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["reader", "writer"]
+        },
+        "writerPenName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "writerBio": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "writerCity": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "tokenBalance": {
+          "type": "number"
+        },
+        "monthlyFreeClaimedPeriod": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "role",
+        "writerPenName",
+        "writerBio",
+        "writerCity",
+        "tokenBalance",
+        "monthlyFreeClaimedPeriod",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII and local Mobile Money preferences for a user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "momoProvider": {
+          "type": "string",
+          "enum": ["none", "mtn_momo", "orange_money"]
+        },
+        "momoPhone": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "momoProvider", "momoPhone", "updatedAt"]
+    },
+    "Book": {
+      "title": "Book",
+      "description": "Published or draft local Cameroonian literary work.",
+      "type": "object",
+      "properties": {
+        "bookId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "genre": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "regionalCadence": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "synopsis": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "chapterCount": {
+          "type": "number"
+        },
+        "wordCount": {
+          "type": "number"
+        },
+        "readTokenCost": {
+          "type": "number"
+        },
+        "audioTokenCost": {
+          "type": "number"
+        },
+        "safetyCleared": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "draft"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "bookId",
+        "title",
+        "authorId",
+        "authorName",
+        "genre",
+        "regionalCadence",
+        "language",
+        "synopsis",
+        "coverUrl",
+        "chapterCount",
+        "wordCount",
+        "readTokenCost",
+        "audioTokenCost",
+        "safetyCleared",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BookChapter": {
+      "title": "BookChapter",
+      "description": "Chapter text, CamPE written adaptation, and TTS/Voice Actor script.",
+      "type": "object",
+      "properties": {
+        "bookId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chapterNumber": {
+          "type": "number"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "originalText": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "writtenAdaptation": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "actorScript": {
+          "type": "string",
+          "maxLength": 18000
+        },
+        "deliveryStyleSummary": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "culturalNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "wordCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "bookId",
+        "chapterNumber",
+        "title",
+        "originalText",
+        "writtenAdaptation",
+        "actorScript",
+        "deliveryStyleSummary",
+        "culturalNotes",
+        "wordCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserUnlock": {
+      "title": "UserUnlock",
+      "description": "Token-governed reading or audio unlock record for a user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accessMode": {
+          "type": "string",
+          "enum": ["read", "audio"]
+        },
+        "tokensSpent": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "bookId", "accessMode", "tokensSpent", "createdAt", "updatedAt"]
+    },
+    "TokenTransaction": {
+      "title": "TokenTransaction",
+      "description": "Wallet token ledger entry for monthly grants, MoMo/Orange Money top-ups, unlocks, and gifts.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "txType": {
+          "type": "string",
+          "enum": [
+            "monthly_free",
+            "mtn_momo",
+            "orange_money",
+            "unlock_read",
+            "unlock_audio",
+            "trial_publish",
+            "gift_sent",
+            "gift_claimed",
+            "creator_payout"
+          ]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "txType", "amount", "description", "reference", "createdAt"]
+    },
+    "CreatorEarning": {
+      "title": "CreatorEarning",
+      "description": "Fractional token revenue share earned by a writer when a reader unlocks their work.",
+      "type": "object",
+      "properties": {
+        "bookId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "writerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "readerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accessMode": {
+          "type": "string",
+          "enum": ["read", "audio"]
+        },
+        "grossTokens": {
+          "type": "number"
+        },
+        "creatorShareTokens": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "claimed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "bookId",
+        "bookTitle",
+        "writerId",
+        "readerId",
+        "accessMode",
+        "grossTokens",
+        "creatorShareTokens",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TokenVoucher": {
+      "title": "TokenVoucher",
+      "description": "Shareable token gift voucher sent between friends.",
+      "type": "object",
+      "properties": {
+        "voucherId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "recipientNote": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "amount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "claimed", "cancelled"]
+        },
+        "claimedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "voucherId",
+        "senderId",
+        "senderName",
+        "recipientNote",
+        "amount",
+        "status",
+        "claimedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated user profile, writer settings, and token balance."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Strictly private PII (email and Mobile Money phone number)."
+    },
+    "/users/{userId}/unlocks/{unlockId}": {
+      "schema": { "$ref": "#/entities/UserUnlock" },
+      "description": "Entitlement records unlocking online/offline read or audio access."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/TokenTransaction" },
+      "description": "Immutable token wallet transaction history."
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "Curated and writer-published Cameroonian literary editions."
+    },
+    "/books/{bookId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/BookChapter" },
+      "description": "Chapter manuscripts, CamPE adaptations, and annotated voice scripts."
+    },
+    "/creatorEarnings/{earningId}": {
+      "schema": { "$ref": "#/entities/CreatorEarning" },
+      "description": "Fractional token share records earned by authors from reader unlocks."
+    },
+    "/tokenVouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/TokenVoucher" },
+      "description": "Friend-to-friend token sharing vouchers."
+    }
+  }
+}

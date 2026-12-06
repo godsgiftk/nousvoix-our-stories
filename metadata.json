@@ -1,0 +1,6 @@
+{
+  "name": "NousVoix, Our Stories",
+  "description": "Cameroonian digital literary journal, audiobook player, and Cameroonian Pidgin English (CamPE) localization studio with token-powered creator economy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

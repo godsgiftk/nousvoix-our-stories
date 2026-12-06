@@ -1,0 +1,577 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Hardened Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // Entity Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'role',
+          'writerPenName',
+          'writerBio',
+          'writerCity',
+          'tokenBalance',
+          'monthlyFreeClaimedPeriod',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'role',
+          'writerPenName',
+          'writerBio',
+          'writerCity',
+          'tokenBalance',
+          'monthlyFreeClaimedPeriod',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isNonEmptyString(data.displayName, 100)
+        && data.role in ['reader', 'writer']
+        && isBoundedString(data.writerPenName, 100)
+        && isBoundedString(data.writerBio, 500)
+        && isBoundedString(data.writerCity, 80)
+        && data.tokenBalance is number
+        && data.tokenBalance >= 0
+        && data.tokenBalance <= 100000
+        && data.monthlyFreeClaimedPeriod is string
+        && data.monthlyFreeClaimedPeriod.size() <= 16
+        && data.monthlyFreeClaimedPeriod.matches('^[0-9]{4}-[0-9]{2}$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'momoProvider', 'momoPhone', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'momoProvider', 'momoPhone', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isBoundedString(data.email, 180)
+        && data.momoProvider in ['none', 'mtn_momo', 'orange_money']
+        && isBoundedString(data.momoPhone, 20)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBook(data) {
+      return data.keys().hasAll([
+          'bookId',
+          'title',
+          'authorId',
+          'authorName',
+          'genre',
+          'regionalCadence',
+          'language',
+          'synopsis',
+          'coverUrl',
+          'chapterCount',
+          'wordCount',
+          'readTokenCost',
+          'audioTokenCost',
+          'safetyCleared',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bookId',
+          'title',
+          'authorId',
+          'authorName',
+          'genre',
+          'regionalCadence',
+          'language',
+          'synopsis',
+          'coverUrl',
+          'chapterCount',
+          'wordCount',
+          'readTokenCost',
+          'audioTokenCost',
+          'safetyCleared',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.bookId)
+        && isNonEmptyString(data.title, 160)
+        && isValidId(data.authorId)
+        && data.authorId == request.auth.uid
+        && isNonEmptyString(data.authorName, 100)
+        && isNonEmptyString(data.genre, 60)
+        && isNonEmptyString(data.regionalCadence, 60)
+        && isNonEmptyString(data.language, 60)
+        && isNonEmptyString(data.synopsis, 600)
+        && isBoundedString(data.coverUrl, 300)
+        && data.chapterCount is number
+        && data.chapterCount >= 1
+        && data.chapterCount <= 200
+        && data.wordCount is number
+        && data.wordCount >= 1
+        && data.wordCount <= 500000
+        && data.readTokenCost is number
+        && data.readTokenCost >= 0
+        && data.readTokenCost <= 100
+        && data.audioTokenCost is number
+        && data.audioTokenCost >= 0
+        && data.audioTokenCost <= 200
+        && data.safetyCleared is bool
+        && data.status in ['published', 'draft']
+        && (data.status == 'draft' || data.safetyCleared == true)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookChapter(data) {
+      return data.keys().hasAll([
+          'bookId',
+          'chapterNumber',
+          'title',
+          'originalText',
+          'writtenAdaptation',
+          'actorScript',
+          'deliveryStyleSummary',
+          'culturalNotes',
+          'wordCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bookId',
+          'chapterNumber',
+          'title',
+          'originalText',
+          'writtenAdaptation',
+          'actorScript',
+          'deliveryStyleSummary',
+          'culturalNotes',
+          'wordCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.bookId)
+        && data.chapterNumber is number
+        && data.chapterNumber >= 1
+        && data.chapterNumber <= 500
+        && isNonEmptyString(data.title, 160)
+        && isNonEmptyString(data.originalText, 15000)
+        && isNonEmptyString(data.writtenAdaptation, 15000)
+        && isNonEmptyString(data.actorScript, 18000)
+        && isBoundedString(data.deliveryStyleSummary, 300)
+        && isBoundedString(data.culturalNotes, 500)
+        && data.wordCount is number
+        && data.wordCount >= 1
+        && data.wordCount <= 20000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserUnlock(data) {
+      return data.keys().hasAll(['uid', 'bookId', 'accessMode', 'tokensSpent', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'bookId', 'accessMode', 'tokensSpent', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isValidId(data.bookId)
+        && data.accessMode in ['read', 'audio']
+        && data.tokensSpent is number
+        && data.tokensSpent >= 0
+        && data.tokensSpent <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTokenTransaction(data) {
+      return data.keys().hasAll(['uid', 'txType', 'amount', 'description', 'reference', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'txType', 'amount', 'description', 'reference', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.txType in [
+          'monthly_free',
+          'mtn_momo',
+          'orange_money',
+          'unlock_read',
+          'unlock_audio',
+          'trial_publish',
+          'gift_sent',
+          'gift_claimed',
+          'creator_payout'
+        ]
+        && data.amount is number
+        && data.amount >= -1000
+        && data.amount <= 10000
+        && isNonEmptyString(data.description, 200)
+        && isBoundedString(data.reference, 120)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCreatorEarning(data) {
+      return data.keys().hasAll([
+          'bookId',
+          'bookTitle',
+          'writerId',
+          'readerId',
+          'accessMode',
+          'grossTokens',
+          'creatorShareTokens',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bookId',
+          'bookTitle',
+          'writerId',
+          'readerId',
+          'accessMode',
+          'grossTokens',
+          'creatorShareTokens',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.bookId)
+        && isNonEmptyString(data.bookTitle, 160)
+        && isValidId(data.writerId)
+        && isValidId(data.readerId)
+        && data.accessMode in ['read', 'audio']
+        && data.grossTokens is number
+        && data.grossTokens >= 0
+        && data.grossTokens <= 500
+        && data.creatorShareTokens is number
+        && data.creatorShareTokens >= 0
+        && data.creatorShareTokens <= data.grossTokens
+        && data.status in ['pending', 'claimed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTokenVoucher(data) {
+      return data.keys().hasAll([
+          'voucherId',
+          'senderId',
+          'senderName',
+          'recipientNote',
+          'amount',
+          'status',
+          'claimedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'voucherId',
+          'senderId',
+          'senderName',
+          'recipientNote',
+          'amount',
+          'status',
+          'claimedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.voucherId)
+        && isValidId(data.senderId)
+        && isNonEmptyString(data.senderName, 100)
+        && isBoundedString(data.recipientNote, 140)
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 500
+        && data.status in ['active', 'claimed', 'cancelled']
+        && isBoundedString(data.claimedBy, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Users Collection (Owner-Isolated Profile & Wallet)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().tokenBalance <= 5
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Switch or update role & writer profile
+          (incoming().diff(existing()).affectedKeys().hasOnly(['role', 'writerPenName', 'writerBio', 'writerCity', 'displayName', 'updatedAt'])) ||
+          // Action: Update token wallet & monthly allowance
+          (incoming().diff(existing()).affectedKeys().hasOnly(['tokenBalance', 'monthlyFreeClaimedPeriod', 'updatedAt']))
+        );
+      allow delete: if false;
+
+      // Strictly Isolated Private PII
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && isVerifiedOwner(userId)
+          && docId == 'info'
+          && isValidUserPrivateInfo(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && isVerifiedOwner(userId)
+          && docId == 'info'
+          && isValidUserPrivateInfo(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'momoProvider', 'momoPhone', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Token-Gated Unlocks Subcollection (Master Gate)
+      match /unlocks/{unlockId} {
+        allow get: if isValidId(userId)
+          && isValidId(unlockId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(unlockId)
+          && isVerifiedOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidUserUnlock(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(unlockId)
+          && isVerifiedOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidUserUnlock(incoming())
+          && incoming().uid == existing().uid
+          && incoming().bookId == existing().bookId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['accessMode', 'tokensSpent', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Immutable Wallet Transactions Subcollection (Master Gate)
+      match /transactions/{txId} {
+        allow get: if isValidId(userId)
+          && isValidId(txId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(txId)
+          && isVerifiedOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidTokenTransaction(incoming())
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // Books Collection (Curated & Community Published Literature)
+    match /books/{bookId} {
+      allow get: if isValidId(bookId)
+        && (resource == null || existing().status == 'published' || (isSignedIn() && existing().authorId == request.auth.uid));
+      allow list: if resource.data.status == 'published'
+        || (isSignedIn() && resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(bookId)
+        && isVerifiedUser()
+        && isValidBook(incoming())
+        && incoming().bookId == bookId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(bookId)
+        && isVerifiedUser()
+        && isValidBook(incoming())
+        && existing().authorId == request.auth.uid
+        && incoming().bookId == existing().bookId
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'genre',
+          'regionalCadence',
+          'synopsis',
+          'chapterCount',
+          'wordCount',
+          'readTokenCost',
+          'audioTokenCost',
+          'safetyCleared',
+          'status',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(bookId)
+        && isVerifiedUser()
+        && existing().authorId == request.auth.uid
+        && existing().status == 'draft';
+
+      // Chapters Subcollection (Master Gate checks parent Book)
+      match /chapters/{chapterId} {
+        allow get: if isValidId(bookId)
+          && isValidId(chapterId)
+          && exists(/databases/$(database)/documents/books/$(bookId))
+          && (
+            get(/databases/$(database)/documents/books/$(bookId)).data.status == 'published'
+            || (isSignedIn() && get(/databases/$(database)/documents/books/$(bookId)).data.authorId == request.auth.uid)
+          );
+        allow list: if isValidId(bookId)
+          && exists(/databases/$(database)/documents/books/$(bookId))
+          && (
+            get(/databases/$(database)/documents/books/$(bookId)).data.status == 'published'
+            || (isSignedIn() && get(/databases/$(database)/documents/books/$(bookId)).data.authorId == request.auth.uid)
+          )
+          && resource.data.bookId == bookId;
+        allow create: if isValidId(bookId)
+          && isValidId(chapterId)
+          && isVerifiedUser()
+          && isValidBookChapter(incoming())
+          && incoming().bookId == bookId
+          && exists(/databases/$(database)/documents/books/$(bookId))
+          && get(/databases/$(database)/documents/books/$(bookId)).data.authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(bookId)
+          && isValidId(chapterId)
+          && isVerifiedUser()
+          && isValidBookChapter(incoming())
+          && incoming().bookId == existing().bookId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/books/$(bookId))
+          && get(/databases/$(database)/documents/books/$(bookId)).data.authorId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'originalText',
+            'writtenAdaptation',
+            'actorScript',
+            'deliveryStyleSummary',
+            'culturalNotes',
+            'wordCount',
+            'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+    }
+
+    // Creator Revenue Share Ledger
+    match /creatorEarnings/{earningId} {
+      allow get: if isValidId(earningId)
+        && isSignedIn()
+        && (resource == null || existing().writerId == request.auth.uid || existing().readerId == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.writerId == request.auth.uid || resource.data.readerId == request.auth.uid);
+      allow create: if isValidId(earningId)
+        && isVerifiedUser()
+        && isValidCreatorEarning(incoming())
+        && incoming().readerId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(earningId)
+        && isVerifiedUser()
+        && isValidCreatorEarning(incoming())
+        && existing().writerId == request.auth.uid
+        && existing().status == 'pending'
+        && incoming().status == 'claimed'
+        && incoming().bookId == existing().bookId
+        && incoming().writerId == existing().writerId
+        && incoming().readerId == existing().readerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Friend-to-Friend Token Sharing Vouchers
+    match /tokenVouchers/{voucherId} {
+      allow get: if isValidId(voucherId) && isSignedIn();
+      allow list: if isSignedIn()
+        && (resource.data.senderId == request.auth.uid || resource.data.claimedBy == request.auth.uid);
+      allow create: if isValidId(voucherId)
+        && isVerifiedUser()
+        && isValidTokenVoucher(incoming())
+        && incoming().voucherId == voucherId
+        && incoming().senderId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().claimedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(voucherId)
+        && isVerifiedUser()
+        && isValidTokenVoucher(incoming())
+        && existing().status == 'active'
+        && incoming().voucherId == existing().voucherId
+        && incoming().senderId == existing().senderId
+        && incoming().amount == existing().amount
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Claim voucher by friend
+          (
+            incoming().status == 'claimed'
+            && incoming().claimedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedBy', 'updatedAt'])
+          ) ||
+          // Action: Cancel unclaimed voucher by sender
+          (
+            existing().senderId == request.auth.uid
+            && incoming().status == 'cancelled'
+            && incoming().claimedBy == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+  }
+}
