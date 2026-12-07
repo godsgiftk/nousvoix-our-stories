@@ -164,6 +164,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         book.authorName,
         book.genre,
         book.regionalCadence,
+        book.language,
+        book.originalLanguage ?? '',
         book.synopsis,
       ].join(' ').toLowerCase();
       return searchableText.includes(searchQuery.toLowerCase());
@@ -172,6 +174,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   const leadBook = filteredBooks[0] ?? books[0];
   const secondaryBooks = filteredBooks.slice(1);
+  const recommendedBooks = useMemo(() => {
+    const preferredGenres = new Set(profile?.preferredGenres ?? []);
+    if (preferredGenres.size === 0) return [];
+    return books
+      .filter((book) => preferredGenres.has(book.genre))
+      .slice(0, 3);
+  }, [books, profile?.preferredGenres]);
 
   const groupedBooks = useMemo(() => {
     const groups = new Map<string, BookGroup>();
@@ -259,7 +268,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               onClick={onGoToStudio}
               className="px-5 py-2.5 text-sm font-medium border border-[#D6CEBE] bg-[#F3EFE6] text-[#1C1917] rounded-md hover:bg-[#EBE6DF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Open Writer Studio
+              Start Writing
             </button>
           </div>
         </div>
@@ -415,6 +424,28 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             })}
           </div>
         </div>
+
+        {recommendedBooks.length > 0 && activeFilter === 'all' && !searchQuery && (
+          <section aria-label="Recommended books" className="space-y-4">
+            <div>
+              <h3 className="font-display text-xl font-medium text-[#1C1917]">Picked for you</h3>
+              <p className="text-sm text-[#575049] mt-1">Based on your preferred book types in Account settings.</p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+              {recommendedBooks.map((book) => (
+                <BookGridCard
+                  key={book.bookId}
+                  book={book}
+                  unlock={unlocks[book.bookId]}
+                  isOffline={Boolean(offlineEntries[book.bookId])}
+                  reviewSummary={getReviewSummary(reviewsByBook[book.bookId])}
+                  onOpenBook={onOpenBook}
+                  onReviewBook={openReviews}
+                />
+              ))}
+            </div>
+          </section>
+        )}
 
         {filteredBooks.length === 0 ? (
           <div className="border border-[#E2DACB] bg-white p-10 text-center space-y-3">

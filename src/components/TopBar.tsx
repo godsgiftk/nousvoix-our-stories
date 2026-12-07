@@ -1,27 +1,26 @@
 import React from 'react';
 
-export type ActiveTab = 'library' | 'audio' | 'studio' | 'wallet';
+export type ActiveTab = 'library' | 'audio' | 'studio' | 'account';
 
 interface TopBarProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
   isSignedIn: boolean;
-  onAuthAction: () => void;
+  onSignIn: () => void;
   authBusy: boolean;
 }
 
 const NAV_ITEMS: { id: ActiveTab; label: string }[] = [
   { id: 'library', label: 'Library' },
   { id: 'audio', label: 'Audio' },
-  { id: 'studio', label: 'Writer Studio' },
-  { id: 'wallet', label: 'Wallet' },
+  { id: 'studio', label: 'Write' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
   activeTab,
   onSelectTab,
   isSignedIn,
-  onAuthAction,
+  onSignIn,
   authBusy,
 }) => {
   return (
@@ -59,10 +58,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             disabled={authBusy}
-            onClick={onAuthAction}
+            onClick={() => isSignedIn ? onSelectTab('account') : onSignIn()}
+            aria-current={isSignedIn && activeTab === 'account' ? 'page' : undefined}
             className="px-4 py-2 text-xs font-medium bg-[#14532D] text-white rounded-md hover:bg-[#0F3F22] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {authBusy ? 'Connecting...' : isSignedIn ? 'Sign Out' : 'Sign In'}
+            {authBusy ? 'Connecting...' : isSignedIn ? 'Account' : 'Sign In'}
           </button>
         </div>
       </div>

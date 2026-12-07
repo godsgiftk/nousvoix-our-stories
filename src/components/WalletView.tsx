@@ -26,7 +26,7 @@ import {
 } from '../lib/storeService';
 import { removeOfflineEntry } from '../lib/offlineVault';
 
-interface WalletViewProps {
+export interface WalletViewProps {
   profile: UserProfile | null;
   privateInfo: UserPrivateInfo | null;
   transactions: TokenTransaction[];

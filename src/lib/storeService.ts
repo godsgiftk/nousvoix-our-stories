@@ -1,4 +1,5 @@
 import {
+  addDoc,
   collection,
   doc,
   getDoc,
@@ -8,6 +9,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -64,6 +66,7 @@ export async function ensureUserProfile(firebaseUser: User): Promise<{
     const newProfile: UserProfile = {
       uid,
       displayName,
+      preferredGenres: [],
       role: 'reader',
       writerPenName: displayName,
       writerBio: '',
@@ -125,6 +128,41 @@ export async function ensureUserProfile(firebaseUser: User): Promise<{
       };
 
   return { profile, privateInfo };
+}
+
+export async function updateAccountProfile(
+  uid: string,
+  displayName: string,
+  preferredGenres: string[]
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      displayName: displayName.trim().slice(0, 100),
+      preferredGenres: [...new Set(preferredGenres.map((genre) => genre.trim()).filter(Boolean))].slice(0, 10),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+export async function submitAccountFeedback(
+  uid: string,
+  contactEmail: string,
+  category: 'suggestion' | 'experience' | 'issue',
+  message: string
+): Promise<void> {
+  try {
+    await addDoc(collection(db, 'userFeedback', uid, 'submissions'), {
+      uid,
+      contactEmail: contactEmail.trim().slice(0, 180),
+      category,
+      message: message.trim().slice(0, 2000),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `userFeedback/${uid}/submissions`);
+  }
 }
 
 export async function claimMonthlyFreeTokens(uid: string): Promise<number> {
@@ -522,6 +560,7 @@ export async function publishAdaptedBook(
     genre: string;
     synopsis: string;
     originalText: string;
+    originalLanguage: string;
     adaptation: AdaptationResult;
     useTrialToken: boolean;
   }
@@ -545,6 +584,7 @@ export async function publishAdaptedBook(
     genre: input.genre.trim().slice(0, 60) || 'Contemporary Fiction',
     regionalCadence: input.adaptation.metadata.regionalCadence.slice(0, 60),
     language: 'Cameroonian Pidgin English (CamPE)',
+    originalLanguage: input.originalLanguage.trim().slice(0, 40) || 'English',
     synopsis: input.synopsis.trim().slice(0, 600),
     coverUrl,
     chapterCount: 1,
