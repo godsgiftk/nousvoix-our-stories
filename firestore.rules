@@ -210,6 +210,36 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidBookReview(data) {
+      return data.keys().hasAll([
+          'bookId',
+          'uid',
+          'displayName',
+          'rating',
+          'reviewText',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bookId',
+          'uid',
+          'displayName',
+          'rating',
+          'reviewText',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.bookId)
+        && isValidId(data.uid)
+        && isNonEmptyString(data.displayName, 100)
+        && data.rating is int
+        && data.rating >= 1
+        && data.rating <= 5
+        && isBoundedString(data.reviewText, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserUnlock(data) {
       return data.keys().hasAll(['uid', 'bookId', 'accessMode', 'tokensSpent', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'bookId', 'accessMode', 'tokensSpent', 'createdAt', 'updatedAt'])
@@ -502,6 +532,39 @@ service cloud.firestore {
           ]);
         allow delete: if false;
       }
+    }
+
+    // Public book ratings and reviews; each reader can maintain one review per book.
+    match /bookReviews/{bookId}/reviews/{reviewerId} {
+      allow get, list: if isValidId(bookId)
+        && isValidId(reviewerId)
+        && isValidBookReview(existing())
+        && existing().bookId == bookId;
+      allow create: if isValidId(bookId)
+        && isValidId(reviewerId)
+        && isVerifiedUser()
+        && reviewerId == request.auth.uid
+        && isValidBookReview(incoming())
+        && incoming().bookId == bookId
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(bookId)
+        && isValidId(reviewerId)
+        && isVerifiedUser()
+        && reviewerId == request.auth.uid
+        && isValidBookReview(incoming())
+        && incoming().bookId == existing().bookId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'rating',
+          'reviewText',
+          'updatedAt'
+        ]);
+      allow delete: if false;
     }
 
     // Creator Revenue Share Ledger

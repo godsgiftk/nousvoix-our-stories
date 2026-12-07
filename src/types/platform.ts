@@ -97,6 +97,16 @@ export interface Book {
   updatedAt?: unknown;
 }
 
+export interface BookReview {
+  bookId: string;
+  uid: string;
+  displayName: string;
+  rating: number;
+  reviewText: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface UserUnlock {
   uid: string;
   bookId: string;

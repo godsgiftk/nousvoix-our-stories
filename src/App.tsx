@@ -9,6 +9,7 @@ import {
   loadUserTransactions,
   loadUserUnlocks,
   loadWriterEarnings,
+  saveBookReview,
   unlockBookAccess,
 } from './lib/storeService';
 import { listOfflineEntries } from './lib/offlineVault';
@@ -30,6 +31,32 @@ import { ReaderAudioView } from './components/ReaderAudioView';
 import { WriterStudioView } from './components/WriterStudioView';
 import { WalletView } from './components/WalletView';
 
+interface AppRoute {
+  tab: ActiveTab;
+  bookId: string | null;
+  mode: AccessMode;
+}
+
+function readRoute(hash: string): AppRoute {
+  const [page, bookId] = hash.replace(/^#\/?/, '').split('/');
+  if (page === 'wallet' || page === 'studio') {
+    return { tab: page, bookId: null, mode: 'read' };
+  }
+  if (page === 'audio') {
+    return { tab: 'audio', bookId: bookId || null, mode: 'audio' };
+  }
+  if (page === 'read') {
+    return { tab: 'library', bookId: bookId || null, mode: 'read' };
+  }
+  return { tab: 'library', bookId: null, mode: 'read' };
+}
+
+function routeHash(route: AppRoute): string {
+  if (route.tab === 'audio') return `#/audio${route.bookId ? `/${route.bookId}` : ''}`;
+  if (route.tab === 'library' && route.bookId) return `#/read/${route.bookId}`;
+  return `#/${route.tab}`;
+}
+
 function MainApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -45,9 +72,10 @@ function MainApp() {
   const [offlineEntries, setOfflineEntries] = useState<Record<string, OfflineVaultEntry>>({});
 
   const [communityBooks, setCommunityBooks] = useState<Book[]>([]);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('library');
-  const [readingBook, setReadingBook] = useState<Book | null>(null);
-  const [readerMode, setReaderMode] = useState<AccessMode>('read');
+  const initialRoute = readRoute(window.location.hash);
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab);
+  const [readingBookId, setReadingBookId] = useState<string | null>(initialRoute.bookId);
+  const [readerMode, setReaderMode] = useState<AccessMode>(initialRoute.mode);
 
   const allBooks = useMemo(() => {
     const seen = new Set<string>();
@@ -60,6 +88,25 @@ function MainApp() {
     }
     return combined;
   }, [communityBooks]);
+
+  const readingBook = useMemo(
+    () => allBooks.find((book) => book.bookId === readingBookId) ?? null,
+    [allBooks, readingBookId]
+  );
+
+  useEffect(() => {
+    if (!window.location.hash) {
+      window.history.replaceState(null, '', '#/library');
+    }
+    const syncRoute = () => {
+      const route = readRoute(window.location.hash);
+      setActiveTab(route.tab);
+      setReadingBookId(route.bookId);
+      setReaderMode(route.mode);
+    };
+    window.addEventListener('hashchange', syncRoute);
+    return () => window.removeEventListener('hashchange', syncRoute);
+  }, []);
 
   const refreshCatalog = useCallback(async () => {
     try {
@@ -156,22 +203,44 @@ function MainApp() {
     }
   }
 
-  function handleSelectTab(tab: ActiveTab) {
-    setActiveTab(tab);
-    if (tab === 'audio') {
-      setReaderMode('audio');
-      if (!readingBook) {
-        setReadingBook(allBooks[0] ?? CURATED_BOOKS[0]);
-      }
-    } else if (tab === 'library') {
-      setReadingBook(null);
+  function navigateToRoute(route: AppRoute) {
+    setActiveTab(route.tab);
+    setReadingBookId(route.bookId);
+    setReaderMode(route.mode);
+    const nextHash = routeHash(route);
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
     }
   }
 
+  function handleSelectTab(tab: ActiveTab) {
+    const bookId = tab === 'audio'
+      ? readingBookId ?? allBooks[0]?.bookId ?? CURATED_BOOKS[0]?.bookId ?? null
+      : null;
+    navigateToRoute({
+      tab,
+      bookId,
+      mode: tab === 'audio' ? 'audio' : 'read',
+    });
+  }
+
   function handleOpenBook(book: Book, mode: AccessMode) {
-    setReadingBook(book);
-    setReaderMode(mode);
-    setActiveTab(mode === 'audio' ? 'audio' : 'library');
+    navigateToRoute({
+      tab: mode === 'audio' ? 'audio' : 'library',
+      bookId: book.bookId,
+      mode,
+    });
+  }
+
+  async function handleSaveBookReview(book: Book, rating: number, reviewText: string) {
+    if (!firebaseUser) throw new Error('Sign in to leave a review.');
+    await saveBookReview(
+      book.bookId,
+      firebaseUser.uid,
+      profile?.displayName || firebaseUser.displayName || 'NousVoix Reader',
+      rating,
+      reviewText
+    );
   }
 
   async function handleUnlockBook(book: Book, mode: AccessMode) {
@@ -221,11 +290,12 @@ function MainApp() {
             profile={profile}
             unlocks={unlocks}
             offlineEntries={offlineEntries}
-            onSelectBook={(book) => setReadingBook(book)}
-            onBackToLibrary={() => {
-              setReadingBook(null);
-              setActiveTab('library');
-            }}
+            onSelectBook={(book) => navigateToRoute({
+              tab: activeTab,
+              bookId: book.bookId,
+              mode: readerMode,
+            })}
+            onBackToLibrary={() => navigateToRoute({ tab: 'library', bookId: null, mode: 'read' })}
             onUnlockBook={handleUnlockBook}
             onOfflineUpdated={() => refreshOfflineVault(firebaseUser?.uid)}
             onRequireAuth={() => void handleSignIn()}
@@ -266,6 +336,8 @@ function MainApp() {
             unlocks={unlocks}
             offlineEntries={offlineEntries}
             onOpenBook={handleOpenBook}
+            onRequireAuth={() => void handleSignIn()}
+            onSaveReview={handleSaveBookReview}
             onGoToStudio={() => handleSelectTab('studio')}
             onGoToWallet={() => handleSelectTab('wallet')}
           />

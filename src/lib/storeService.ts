@@ -18,6 +18,7 @@ import type {
   AdaptationResult,
   Book,
   BookChapter,
+  BookReview,
   CreatorEarning,
   MomoProvider,
   TokenTransaction,
@@ -631,6 +632,52 @@ export async function loadPublishedBooks(): Promise<Book[]> {
     return snap.docs.map((d) => d.data() as Book);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'books');
+  }
+}
+
+export async function loadBookReviews(bookId: string): Promise<BookReview[]> {
+  try {
+    const q = query(
+      collection(db, 'bookReviews', bookId, 'reviews'),
+      orderBy('updatedAt', 'desc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as BookReview);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `bookReviews/${bookId}/reviews`);
+  }
+}
+
+export async function saveBookReview(
+  bookId: string,
+  uid: string,
+  displayName: string,
+  rating: number,
+  reviewText: string
+): Promise<void> {
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw new Error('Choose a rating from 1 to 5 stars.');
+  }
+
+  const reviewRef = doc(db, 'bookReviews', bookId, 'reviews', uid);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const current = await tx.get(reviewRef);
+      const previous = current.exists() ? (current.data() as BookReview) : null;
+      tx.set(reviewRef, {
+        bookId,
+        uid,
+        displayName: displayName.trim().slice(0, 100) || 'NousVoix Reader',
+        rating,
+        reviewText: reviewText.trim().slice(0, 1000),
+        createdAt: previous?.createdAt ?? serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `bookReviews/${bookId}/reviews/${uid}`);
   }
 }
 
