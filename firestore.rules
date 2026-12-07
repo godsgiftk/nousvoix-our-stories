@@ -411,7 +411,7 @@ service cloud.firestore {
         allow create: if isValidId(userId)
           && isValidId(txId)
           && isVerifiedOwner(userId)
-          && exists(/databases/$(database)/documents/users/$(userId))
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.uid == userId
           && isValidTokenTransaction(incoming())
           && incoming().createdAt == request.time;
         allow update, delete: if false;
