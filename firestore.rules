@@ -44,6 +44,24 @@ service cloud.firestore {
       return val is string && val.size() <= maxLen;
     }
 
+    match /userFeedback/{userId}/submissions/{feedbackId} {
+      allow get, list: if isValidId(userId)
+        && isValidId(feedbackId)
+        && isOwner(userId)
+        && existing().uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(feedbackId)
+        && isVerifiedOwner(userId)
+        && incoming().keys().hasAll(['uid', 'contactEmail', 'category', 'message', 'createdAt'])
+        && incoming().keys().hasOnly(['uid', 'contactEmail', 'category', 'message', 'createdAt'])
+        && incoming().uid == request.auth.uid
+        && isBoundedString(incoming().contactEmail, 180)
+        && incoming().category in ['suggestion', 'experience', 'issue']
+        && isNonEmptyString(incoming().message, 2000)
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     // Entity Validation Blueprints
     function isValidUserProfile(data) {
       return data.keys().hasAll([
@@ -61,6 +79,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid',
           'displayName',
+          'preferredGenres',
           'role',
           'writerPenName',
           'writerBio',
@@ -73,6 +92,8 @@ service cloud.firestore {
         && isValidId(data.uid)
         && data.uid == request.auth.uid
         && isNonEmptyString(data.displayName, 100)
+        && (!data.keys().hasAny(['preferredGenres'])
+          || (data.preferredGenres is list && data.preferredGenres.size() <= 10))
         && data.role in ['reader', 'writer']
         && isBoundedString(data.writerPenName, 100)
         && isBoundedString(data.writerBio, 500)
@@ -126,6 +147,7 @@ service cloud.firestore {
           'genre',
           'regionalCadence',
           'language',
+          'originalLanguage',
           'synopsis',
           'coverUrl',
           'chapterCount',
@@ -145,6 +167,8 @@ service cloud.firestore {
         && isNonEmptyString(data.genre, 60)
         && isNonEmptyString(data.regionalCadence, 60)
         && isNonEmptyString(data.language, 60)
+        && (!data.keys().hasAny(['originalLanguage'])
+          || isNonEmptyString(data.originalLanguage, 40))
         && isNonEmptyString(data.synopsis, 600)
         && isBoundedString(data.coverUrl, 300)
         && data.chapterCount is number
@@ -206,6 +230,36 @@ service cloud.firestore {
         && data.wordCount is number
         && data.wordCount >= 1
         && data.wordCount <= 20000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookReview(data) {
+      return data.keys().hasAll([
+          'bookId',
+          'uid',
+          'displayName',
+          'rating',
+          'reviewText',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bookId',
+          'uid',
+          'displayName',
+          'rating',
+          'reviewText',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.bookId)
+        && isValidId(data.uid)
+        && isNonEmptyString(data.displayName, 100)
+        && data.rating is int
+        && data.rating >= 1
+        && data.rating <= 5
+        && isBoundedString(data.reviewText, 1000)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -343,7 +397,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           // Action: Switch or update role & writer profile
-          (incoming().diff(existing()).affectedKeys().hasOnly(['role', 'writerPenName', 'writerBio', 'writerCity', 'displayName', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['role', 'writerPenName', 'writerBio', 'writerCity', 'displayName', 'preferredGenres', 'updatedAt'])) ||
           // Action: Update token wallet & monthly allowance
           (incoming().diff(existing()).affectedKeys().hasOnly(['tokenBalance', 'monthlyFreeClaimedPeriod', 'updatedAt']))
         );
@@ -411,7 +465,7 @@ service cloud.firestore {
         allow create: if isValidId(userId)
           && isValidId(txId)
           && isVerifiedOwner(userId)
-          && exists(/databases/$(database)/documents/users/$(userId))
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.uid == userId
           && isValidTokenTransaction(incoming())
           && incoming().createdAt == request.time;
         allow update, delete: if false;
@@ -502,6 +556,39 @@ service cloud.firestore {
           ]);
         allow delete: if false;
       }
+    }
+
+    // Public book ratings and reviews; each reader can maintain one review per book.
+    match /bookReviews/{bookId}/reviews/{reviewerId} {
+      allow get, list: if isValidId(bookId)
+        && isValidId(reviewerId)
+        && isValidBookReview(existing())
+        && existing().bookId == bookId;
+      allow create: if isValidId(bookId)
+        && isValidId(reviewerId)
+        && isVerifiedUser()
+        && reviewerId == request.auth.uid
+        && isValidBookReview(incoming())
+        && incoming().bookId == bookId
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(bookId)
+        && isValidId(reviewerId)
+        && isVerifiedUser()
+        && reviewerId == request.auth.uid
+        && isValidBookReview(incoming())
+        && incoming().bookId == existing().bookId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'rating',
+          'reviewText',
+          'updatedAt'
+        ]);
+      allow delete: if false;
     }
 
     // Creator Revenue Share Ledger

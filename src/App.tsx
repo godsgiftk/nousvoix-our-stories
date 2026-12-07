@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
 import { auth, googleProvider } from './lib/firebase';
 import { CURATED_BOOKS } from './data/curatedCatalog';
 import {
@@ -9,6 +16,8 @@ import {
   loadUserTransactions,
   loadUserUnlocks,
   loadWriterEarnings,
+  saveBookReview,
+  updateAccountProfile,
   unlockBookAccess,
 } from './lib/storeService';
 import { listOfflineEntries } from './lib/offlineVault';
@@ -25,16 +34,55 @@ import type {
 } from './types/platform';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { TopBar, type ActiveTab } from './components/TopBar';
+import { AccountView, type AccountSection } from './components/AccountView';
 import { LibraryView } from './components/LibraryView';
 import { ReaderAudioView } from './components/ReaderAudioView';
 import { WriterStudioView } from './components/WriterStudioView';
-import { WalletView } from './components/WalletView';
+
+interface AppRoute {
+  tab: ActiveTab;
+  bookId: string | null;
+  mode: AccessMode;
+  accountSection: AccountSection;
+}
+
+function readRoute(hash: string): AppRoute {
+  const [page, bookId, section] = hash.replace(/^#\/?/, '').split('/');
+  if (page === 'wallet') {
+    return { tab: 'account', bookId: null, mode: 'read', accountSection: 'wallet' };
+  }
+  if (page === 'account') {
+    const accountSection: AccountSection =
+      section === 'wallet' || section === 'feedback' ? section : 'settings';
+    return { tab: 'account', bookId: null, mode: 'read', accountSection };
+  }
+  if (page === 'studio') {
+    return { tab: 'studio', bookId: null, mode: 'read', accountSection: 'settings' };
+  }
+  if (page === 'audio') {
+    return { tab: 'audio', bookId: bookId || null, mode: 'audio', accountSection: 'settings' };
+  }
+  if (page === 'read') {
+    return { tab: 'library', bookId: bookId || null, mode: 'read', accountSection: 'settings' };
+  }
+  return { tab: 'library', bookId: null, mode: 'read', accountSection: 'settings' };
+}
+
+function routeHash(route: AppRoute): string {
+  if (route.tab === 'account') {
+    return route.accountSection === 'settings' ? '#/account' : `#/account/${route.accountSection}`;
+  }
+  if (route.tab === 'audio') return `#/audio${route.bookId ? `/${route.bookId}` : ''}`;
+  if (route.tab === 'library' && route.bookId) return `#/read/${route.bookId}`;
+  return `#/${route.tab}`;
+}
 
 function MainApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [privateInfo, setPrivateInfo] = useState<UserPrivateInfo | null>(null);
@@ -45,9 +93,11 @@ function MainApp() {
   const [offlineEntries, setOfflineEntries] = useState<Record<string, OfflineVaultEntry>>({});
 
   const [communityBooks, setCommunityBooks] = useState<Book[]>([]);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('library');
-  const [readingBook, setReadingBook] = useState<Book | null>(null);
-  const [readerMode, setReaderMode] = useState<AccessMode>('read');
+  const initialRoute = readRoute(window.location.hash);
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab);
+  const [readingBookId, setReadingBookId] = useState<string | null>(initialRoute.bookId);
+  const [readerMode, setReaderMode] = useState<AccessMode>(initialRoute.mode);
+  const [accountSection, setAccountSection] = useState<AccountSection>(initialRoute.accountSection);
 
   const allBooks = useMemo(() => {
     const seen = new Set<string>();
@@ -60,6 +110,26 @@ function MainApp() {
     }
     return combined;
   }, [communityBooks]);
+
+  const readingBook = useMemo(
+    () => allBooks.find((book) => book.bookId === readingBookId) ?? null,
+    [allBooks, readingBookId]
+  );
+
+  useEffect(() => {
+    if (!window.location.hash) {
+      window.history.replaceState(null, '', '#/library');
+    }
+    const syncRoute = () => {
+      const route = readRoute(window.location.hash);
+      setActiveTab(route.tab);
+      setReadingBookId(route.bookId);
+      setReaderMode(route.mode);
+      setAccountSection(route.accountSection);
+    };
+    window.addEventListener('hashchange', syncRoute);
+    return () => window.removeEventListener('hashchange', syncRoute);
+  }, []);
 
   const refreshCatalog = useCallback(async () => {
     try {
@@ -113,10 +183,14 @@ function MainApp() {
       setFirebaseUser(user);
       setAuthReady(true);
       if (user) {
-        void hydrateUserData(user).catch((err) => {
-          setAuthError(err instanceof Error ? err.message : 'Unable to sync account.');
-        });
+        setProfileLoading(true);
+        void hydrateUserData(user)
+          .catch((err) => {
+            setAuthError(err instanceof Error ? err.message : 'Unable to sync account.');
+          })
+          .finally(() => setProfileLoading(false));
       } else {
+        setProfileLoading(false);
         setProfile(null);
         setPrivateInfo(null);
         setUnlocks({});
@@ -143,35 +217,80 @@ function MainApp() {
     }
   }
 
-  async function handleAuthAction() {
-    if (firebaseUser) {
-      setAuthBusy(true);
-      try {
-        await signOut(auth);
-      } finally {
-        setAuthBusy(false);
-      }
-    } else {
-      await handleSignIn();
+  async function handleSignOut() {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signOut(auth);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to sign out.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleSaveAccountProfile(displayName: string, preferredGenres: string[]) {
+    if (!firebaseUser) throw new Error('Sign in to update your account.');
+    await updateAccountProfile(firebaseUser.uid, displayName, preferredGenres);
+    await updateProfile(firebaseUser, { displayName });
+    await hydrateUserData(firebaseUser);
+  }
+
+  async function handleSendPasswordReset() {
+    if (!firebaseUser?.email) throw new Error('This account does not have an email address.');
+    await sendPasswordResetEmail(auth, firebaseUser.email);
+  }
+
+  function navigateToRoute(route: AppRoute) {
+    setActiveTab(route.tab);
+    setReadingBookId(route.bookId);
+    setReaderMode(route.mode);
+    setAccountSection(route.accountSection);
+    const nextHash = routeHash(route);
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
     }
   }
 
   function handleSelectTab(tab: ActiveTab) {
-    setActiveTab(tab);
-    if (tab === 'audio') {
-      setReaderMode('audio');
-      if (!readingBook) {
-        setReadingBook(allBooks[0] ?? CURATED_BOOKS[0]);
-      }
-    } else if (tab === 'library') {
-      setReadingBook(null);
-    }
+    const bookId = tab === 'audio'
+      ? readingBookId ?? allBooks[0]?.bookId ?? CURATED_BOOKS[0]?.bookId ?? null
+      : null;
+    navigateToRoute({
+      tab,
+      bookId,
+      mode: tab === 'audio' ? 'audio' : 'read',
+      accountSection: 'settings',
+    });
+  }
+
+  function handleSelectAccountSection(section: AccountSection) {
+    navigateToRoute({
+      tab: 'account',
+      bookId: null,
+      mode: 'read',
+      accountSection: section,
+    });
   }
 
   function handleOpenBook(book: Book, mode: AccessMode) {
-    setReadingBook(book);
-    setReaderMode(mode);
-    setActiveTab(mode === 'audio' ? 'audio' : 'library');
+    navigateToRoute({
+      tab: mode === 'audio' ? 'audio' : 'library',
+      bookId: book.bookId,
+      mode,
+      accountSection: 'settings',
+    });
+  }
+
+  async function handleSaveBookReview(book: Book, rating: number, reviewText: string) {
+    if (!firebaseUser) throw new Error('Sign in to leave a review.');
+    await saveBookReview(
+      book.bookId,
+      firebaseUser.uid,
+      profile?.displayName || firebaseUser.displayName || 'NousVoix Reader',
+      rating,
+      reviewText
+    );
   }
 
   async function handleUnlockBook(book: Book, mode: AccessMode) {
@@ -193,7 +312,7 @@ function MainApp() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         isSignedIn={Boolean(firebaseUser)}
-        onAuthAction={() => void handleAuthAction()}
+        onSignIn={() => void handleSignIn()}
         authBusy={authBusy || !authReady}
       />
 
@@ -221,11 +340,18 @@ function MainApp() {
             profile={profile}
             unlocks={unlocks}
             offlineEntries={offlineEntries}
-            onSelectBook={(book) => setReadingBook(book)}
-            onBackToLibrary={() => {
-              setReadingBook(null);
-              setActiveTab('library');
-            }}
+            onSelectBook={(book) => navigateToRoute({
+              tab: activeTab,
+              bookId: book.bookId,
+              mode: readerMode,
+              accountSection: 'settings',
+            })}
+            onBackToLibrary={() => navigateToRoute({
+              tab: 'library',
+              bookId: null,
+              mode: 'read',
+              accountSection: 'settings',
+            })}
             onUnlockBook={handleUnlockBook}
             onOfflineUpdated={() => refreshOfflineVault(firebaseUser?.uid)}
             onRequireAuth={() => void handleSignIn()}
@@ -246,18 +372,31 @@ function MainApp() {
               if (firebaseUser) await hydrateUserData(firebaseUser);
             }}
           />
-        ) : activeTab === 'wallet' ? (
-          <WalletView
+        ) : activeTab === 'account' ? (
+          <AccountView
+            section={accountSection}
             profile={profile}
-            privateInfo={privateInfo}
-            transactions={transactions}
-            sentVouchers={sentVouchers}
-            offlineEntries={offlineEntries}
+            profileLoading={profileLoading}
+            books={allBooks}
+            email={firebaseUser?.email ?? ''}
+            isPasswordUser={Boolean(firebaseUser?.providerData.some((provider) => provider.providerId === 'password'))}
+            onSelectSection={handleSelectAccountSection}
+            onSaveProfile={handleSaveAccountProfile}
+            onSendPasswordReset={handleSendPasswordReset}
+            onSignOut={handleSignOut}
             onRequireAuth={() => void handleSignIn()}
-            onWalletUpdated={async () => {
-              if (firebaseUser) await hydrateUserData(firebaseUser);
+            walletProps={{
+              profile,
+              privateInfo,
+              transactions,
+              sentVouchers,
+              offlineEntries,
+              onRequireAuth: () => void handleSignIn(),
+              onWalletUpdated: async () => {
+                if (firebaseUser) await hydrateUserData(firebaseUser);
+              },
+              onOfflineUpdated: () => refreshOfflineVault(firebaseUser?.uid),
             }}
-            onOfflineUpdated={() => refreshOfflineVault(firebaseUser?.uid)}
           />
         ) : (
           <LibraryView
@@ -266,8 +405,10 @@ function MainApp() {
             unlocks={unlocks}
             offlineEntries={offlineEntries}
             onOpenBook={handleOpenBook}
+            onRequireAuth={() => void handleSignIn()}
+            onSaveReview={handleSaveBookReview}
             onGoToStudio={() => handleSelectTab('studio')}
-            onGoToWallet={() => handleSelectTab('wallet')}
+            onGoToWallet={() => handleSelectAccountSection('wallet')}
           />
         )}
       </main>
@@ -296,15 +437,17 @@ function MainApp() {
               onClick={() => handleSelectTab('studio')}
               className="hover:text-[#1C1917] cursor-pointer"
             >
-              Writer Studio
+              Write
             </button>
-            <button
-              type="button"
-              onClick={() => handleSelectTab('wallet')}
-              className="hover:text-[#1C1917] cursor-pointer"
-            >
-              Token Wallet
-            </button>
+            {firebaseUser && (
+              <button
+                type="button"
+                onClick={() => handleSelectTab('account')}
+                className="hover:text-[#1C1917] cursor-pointer"
+              >
+                Account
+              </button>
+            )}
           </div>
         </div>
       </footer>

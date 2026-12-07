@@ -80,6 +80,7 @@ export const WriterStudioView: React.FC<WriterStudioViewProps> = ({
   const [targetMode, setTargetMode] = useState<'chapter' | 'promo'>('chapter');
   const [synopsis, setSynopsis] = useState('');
   const [sourceText, setSourceText] = useState('');
+  const [originalLanguage, setOriginalLanguage] = useState('English');
   const [adapting, setAdapting] = useState(false);
   const [adaptError, setAdaptError] = useState<string | null>(null);
   const [adaptation, setAdaptation] = useState<AdaptationResult | null>(null);
@@ -211,6 +212,7 @@ export const WriterStudioView: React.FC<WriterStudioViewProps> = ({
           synopsis.trim() ||
           adaptation.writtenAdaptation.slice(0, 220).replace(/\n/g, ' ') + '...',
         originalText: sourceText,
+        originalLanguage,
         adaptation,
         useTrialToken,
       });
@@ -515,6 +517,18 @@ export const WriterStudioView: React.FC<WriterStudioViewProps> = ({
             <div className="space-y-1">
               <label className="block text-xs font-medium text-[#575049]">
                 Source Book Passage (Family-Friendly Local Literature)
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-[#575049]">Original manuscript language</span>
+                <select
+                  value={originalLanguage}
+                  onChange={(event) => setOriginalLanguage(event.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-[#D6CEBE] rounded-md"
+                >
+                  <option>English</option>
+                  <option>French</option>
+                  <option>Other</option>
+                </select>
               </label>
               <textarea
                 rows={6}

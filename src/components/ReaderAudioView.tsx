@@ -311,7 +311,9 @@ export const ReaderAudioView: React.FC<ReaderAudioViewProps> = ({
             <span aria-hidden="true">·</span>
             <span>{selectedBook.regionalCadence}</span>
             <span aria-hidden="true">·</span>
-            <span>{selectedBook.language}</span>
+            <span>
+              Original: {selectedBook.originalLanguage || 'Source language'} · Secondary: {selectedBook.language}
+            </span>
             {isSavedOffline && (
               <>
                 <span aria-hidden="true">·</span>
@@ -506,7 +508,7 @@ export const ReaderAudioView: React.FC<ReaderAudioViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2DACB] pb-4">
                   <div>
                     <p className="text-xs uppercase tracking-widest text-[#787066]">
-                      Written Local Adaptation (Reader Version)
+                      {selectedBook.language} · secondary language
                     </p>
                     <h2 className="font-display text-2xl font-medium text-[#1C1917] mt-1">
                       Chapter {activeChapter.chapterNumber}: {activeChapter.title}
@@ -518,7 +520,9 @@ export const ReaderAudioView: React.FC<ReaderAudioViewProps> = ({
                     onClick={() => setShowOriginalComparison((v) => !v)}
                     className="text-xs font-medium text-[#14532D] underline underline-offset-4 cursor-pointer"
                   >
-                    {showOriginalComparison ? 'Hide Original Text' : 'Compare Original Text'}
+                    {showOriginalComparison
+                      ? 'Hide Original Language'
+                      : `Show Original ${selectedBook.originalLanguage || 'Language'}`}
                   </button>
                 </div>
 
@@ -561,7 +565,7 @@ export const ReaderAudioView: React.FC<ReaderAudioViewProps> = ({
                     {showOriginalComparison && (
                       <div className="border-t md:border-t-0 md:border-l border-[#E2DACB] pt-6 md:pt-0 md:pl-8 space-y-4">
                         <p className="text-xs uppercase tracking-widest text-[#787066]">
-                          Source Manuscript
+                          Original Language · {selectedBook.originalLanguage || 'Source Manuscript'}
                         </p>
                         {activeChapter.originalText.split(/\n\n+/).map((para, i) => (
                           <p

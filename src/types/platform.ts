@@ -42,6 +42,7 @@ export type TtsVoiceId = (typeof TTS_VOICES)[number]['id'];
 export interface UserProfile {
   uid: string;
   displayName: string;
+  preferredGenres?: string[];
   role: UserRole;
   writerPenName: string;
   writerBio: string;
@@ -83,6 +84,7 @@ export interface Book {
   genre: string;
   regionalCadence: string;
   language: string;
+  originalLanguage?: string;
   synopsis: string;
   coverUrl: string;
   chapterCount: number;
@@ -93,6 +95,16 @@ export interface Book {
   status: 'published' | 'draft';
   isCurated?: boolean;
   chapters?: BookChapter[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface BookReview {
+  bookId: string;
+  uid: string;
+  displayName: string;
+  rating: number;
+  reviewText: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

@@ -26,7 +26,7 @@ import {
 } from '../lib/storeService';
 import { removeOfflineEntry } from '../lib/offlineVault';
 
-interface WalletViewProps {
+export interface WalletViewProps {
   profile: UserProfile | null;
   privateInfo: UserPrivateInfo | null;
   transactions: TokenTransaction[];
@@ -245,9 +245,6 @@ export const WalletView: React.FC<WalletViewProps> = ({
           <h1 className="font-display text-3xl lg:text-4xl font-medium text-[#1C1917]">
             Your NousVoix Wallet
           </h1>
-          <p className="text-sm text-[#575049]">
-            1 token unlocks ~5 reading chapters (2,500 words). Audio carries 2x token weight.
-          </p>
         </div>
 
         <div className="bg-white border border-[#E2DACB] px-6 py-4 flex items-center gap-6">

@@ -1,4 +1,5 @@
 import {
+  addDoc,
   collection,
   doc,
   getDoc,
@@ -8,6 +9,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -18,6 +20,7 @@ import type {
   AdaptationResult,
   Book,
   BookChapter,
+  BookReview,
   CreatorEarning,
   MomoProvider,
   TokenTransaction,
@@ -63,6 +66,7 @@ export async function ensureUserProfile(firebaseUser: User): Promise<{
     const newProfile: UserProfile = {
       uid,
       displayName,
+      preferredGenres: [],
       role: 'reader',
       writerPenName: displayName,
       writerBio: '',
@@ -124,6 +128,41 @@ export async function ensureUserProfile(firebaseUser: User): Promise<{
       };
 
   return { profile, privateInfo };
+}
+
+export async function updateAccountProfile(
+  uid: string,
+  displayName: string,
+  preferredGenres: string[]
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      displayName: displayName.trim().slice(0, 100),
+      preferredGenres: [...new Set(preferredGenres.map((genre) => genre.trim()).filter(Boolean))].slice(0, 10),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+export async function submitAccountFeedback(
+  uid: string,
+  contactEmail: string,
+  category: 'suggestion' | 'experience' | 'issue',
+  message: string
+): Promise<void> {
+  try {
+    await addDoc(collection(db, 'userFeedback', uid, 'submissions'), {
+      uid,
+      contactEmail: contactEmail.trim().slice(0, 180),
+      category,
+      message: message.trim().slice(0, 2000),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `userFeedback/${uid}/submissions`);
+  }
 }
 
 export async function claimMonthlyFreeTokens(uid: string): Promise<number> {
@@ -521,6 +560,7 @@ export async function publishAdaptedBook(
     genre: string;
     synopsis: string;
     originalText: string;
+    originalLanguage: string;
     adaptation: AdaptationResult;
     useTrialToken: boolean;
   }
@@ -544,6 +584,7 @@ export async function publishAdaptedBook(
     genre: input.genre.trim().slice(0, 60) || 'Contemporary Fiction',
     regionalCadence: input.adaptation.metadata.regionalCadence.slice(0, 60),
     language: 'Cameroonian Pidgin English (CamPE)',
+    originalLanguage: input.originalLanguage.trim().slice(0, 40) || 'English',
     synopsis: input.synopsis.trim().slice(0, 600),
     coverUrl,
     chapterCount: 1,
@@ -631,6 +672,52 @@ export async function loadPublishedBooks(): Promise<Book[]> {
     return snap.docs.map((d) => d.data() as Book);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'books');
+  }
+}
+
+export async function loadBookReviews(bookId: string): Promise<BookReview[]> {
+  try {
+    const q = query(
+      collection(db, 'bookReviews', bookId, 'reviews'),
+      orderBy('updatedAt', 'desc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as BookReview);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `bookReviews/${bookId}/reviews`);
+  }
+}
+
+export async function saveBookReview(
+  bookId: string,
+  uid: string,
+  displayName: string,
+  rating: number,
+  reviewText: string
+): Promise<void> {
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw new Error('Choose a rating from 1 to 5 stars.');
+  }
+
+  const reviewRef = doc(db, 'bookReviews', bookId, 'reviews', uid);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const current = await tx.get(reviewRef);
+      const previous = current.exists() ? (current.data() as BookReview) : null;
+      tx.set(reviewRef, {
+        bookId,
+        uid,
+        displayName: displayName.trim().slice(0, 100) || 'NousVoix Reader',
+        rating,
+        reviewText: reviewText.trim().slice(0, 1000),
+        createdAt: previous?.createdAt ?? serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `bookReviews/${bookId}/reviews/${uid}`);
   }
 }
 

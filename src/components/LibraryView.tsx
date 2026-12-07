@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import { BookOpen, Headphones, HardDriveDownload, Sparkles } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, Headphones, HardDriveDownload, Search, Sparkles, Star } from 'lucide-react';
 import { HERO_BANNER_IMAGE } from '../data/curatedCatalog';
-import type { Book, OfflineVaultEntry, UserProfile, UserUnlock } from '../types/platform';
+import { loadBookReviews } from '../lib/storeService';
+import type { Book, BookReview, OfflineVaultEntry, UserProfile, UserUnlock } from '../types/platform';
+import { BookReviewsDialog } from './BookReviewsDialog';
 
 interface LibraryViewProps {
   books: Book[];
@@ -9,11 +11,20 @@ interface LibraryViewProps {
   unlocks: Record<string, UserUnlock>;
   offlineEntries: Record<string, OfflineVaultEntry>;
   onOpenBook: (book: Book, initialView: 'read' | 'audio') => void;
+  onRequireAuth: () => void;
+  onSaveReview: (book: Book, rating: number, reviewText: string) => Promise<void>;
   onGoToStudio: () => void;
   onGoToWallet: () => void;
 }
 
 type FilterOption = 'all' | 'buea' | 'bamenda' | 'limbe' | 'kumba' | 'offline';
+type GroupOption = 'none' | 'genre' | 'releaseDate' | 'length' | 'author' | 'rating';
+
+interface BookGroup {
+  label: string;
+  order: number;
+  books: Book[];
+}
 
 const FILTER_TABS: { id: FilterOption; label: string }[] = [
   { id: 'all', label: 'All Editions' },
@@ -24,28 +35,206 @@ const FILTER_TABS: { id: FilterOption; label: string }[] = [
   { id: 'offline', label: 'Offline Vault' },
 ];
 
+function getBookReleaseDate(book: Book): Date | null {
+  const value = book.createdAt;
+  if (value instanceof Date) return value;
+  if (typeof value === 'string' || typeof value === 'number') {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  if (value && typeof value === 'object' && 'toDate' in value && typeof value.toDate === 'function') {
+    const date = value.toDate();
+    return date instanceof Date && !Number.isNaN(date.getTime()) ? date : null;
+  }
+  return null;
+}
+
+function getReviewSummary(reviews: BookReview[] | undefined) {
+  if (!reviews?.length) return null;
+  return {
+    average: reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length,
+    count: reviews.length,
+  };
+}
+
 export const LibraryView: React.FC<LibraryViewProps> = ({
   books,
   profile,
   unlocks,
   offlineEntries,
   onOpenBook,
+  onRequireAuth,
+  onSaveReview,
   onGoToStudio,
   onGoToWallet,
 }) => {
   const [activeFilter, setActiveFilter] = useState<FilterOption>('all');
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [groupBy, setGroupBy] = useState<GroupOption>('none');
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [reviewsByBook, setReviewsByBook] = useState<Record<string, BookReview[]>>({});
+  const [reviewBook, setReviewBook] = useState<Book | null>(null);
+  const [loadingReviewsFor, setLoadingReviewsFor] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [ratingGroupsLoading, setRatingGroupsLoading] = useState(false);
+  const [ratingGroupError, setRatingGroupError] = useState<string | null>(null);
+  const reviewsCache = useRef(new Map<string, BookReview[]>());
+  const reviewRequests = useRef(new Map<string, Promise<BookReview[]>>());
+  const reviewRequestId = useRef(0);
+
+  const fetchReviews = useCallback((bookId: string, force = false): Promise<BookReview[]> => {
+    const cached = reviewsCache.current.get(bookId);
+    if (!force && cached) return Promise.resolve(cached);
+    const pending = reviewRequests.current.get(bookId);
+    if (pending) return pending;
+
+    const request = loadBookReviews(bookId)
+      .then((reviews) => {
+        reviewsCache.current.set(bookId, reviews);
+        setReviewsByBook((current) => ({ ...current, [bookId]: reviews }));
+        return reviews;
+      })
+      .finally(() => reviewRequests.current.delete(bookId));
+    reviewRequests.current.set(bookId, request);
+    return request;
+  }, []);
+
+  function openReviews(book: Book) {
+    const requestId = ++reviewRequestId.current;
+    setReviewBook(book);
+    setReviewError(null);
+    if (reviewsCache.current.has(book.bookId)) {
+      setLoadingReviewsFor(null);
+      return;
+    }
+    setLoadingReviewsFor(book.bookId);
+    void fetchReviews(book.bookId)
+      .catch((error) => {
+        if (requestId === reviewRequestId.current) {
+          setReviewError(error instanceof Error ? error.message : 'Unable to load reviews.');
+        }
+      })
+      .finally(() => {
+        if (requestId === reviewRequestId.current) setLoadingReviewsFor(null);
+      });
+  }
+
+  async function handleSaveReview(rating: number, reviewText: string) {
+    if (!reviewBook) return;
+    await onSaveReview(reviewBook, rating, reviewText);
+    await fetchReviews(reviewBook.bookId, true);
+  }
+
+  useEffect(() => {
+    if (groupBy !== 'rating') return;
+    const unloadedBooks = books.filter((book) => !reviewsCache.current.has(book.bookId));
+    if (unloadedBooks.length === 0) {
+      setRatingGroupsLoading(false);
+      setRatingGroupError(null);
+      return;
+    }
+    let active = true;
+    setRatingGroupsLoading(true);
+    setRatingGroupError(null);
+    void Promise.all(unloadedBooks.map((book) => fetchReviews(book.bookId)))
+      .catch((error) => {
+        if (active) {
+          setRatingGroupError(error instanceof Error ? error.message : 'Unable to load book ratings.');
+        }
+      })
+      .finally(() => {
+        if (active) setRatingGroupsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [books, fetchReviews, groupBy]);
 
   const filteredBooks = useMemo(() => {
     return books.filter((book) => {
-      if (activeFilter === 'all') return true;
-      if (activeFilter === 'offline') return Boolean(offlineEntries[book.bookId]);
-      return book.regionalCadence.toLowerCase().includes(activeFilter);
+      const matchesFilter = activeFilter === 'all'
+        || (activeFilter === 'offline'
+          ? Boolean(offlineEntries[book.bookId])
+          : book.regionalCadence.toLowerCase().includes(activeFilter));
+      if (!matchesFilter) return false;
+      if (!searchQuery) return true;
+      const searchableText = [
+        book.title,
+        book.authorName,
+        book.genre,
+        book.regionalCadence,
+        book.language,
+        book.originalLanguage ?? '',
+        book.synopsis,
+      ].join(' ').toLowerCase();
+      return searchableText.includes(searchQuery.toLowerCase());
     });
-  }, [books, activeFilter, offlineEntries]);
+  }, [books, activeFilter, offlineEntries, searchQuery]);
 
   const leadBook = filteredBooks[0] ?? books[0];
   const secondaryBooks = filteredBooks.slice(1);
+  const recommendedBooks = useMemo(() => {
+    const preferredGenres = new Set(profile?.preferredGenres ?? []);
+    if (preferredGenres.size === 0) return [];
+    return books
+      .filter((book) => preferredGenres.has(book.genre))
+      .slice(0, 3);
+  }, [books, profile?.preferredGenres]);
+
+  const groupedBooks = useMemo(() => {
+    const groups = new Map<string, BookGroup>();
+    for (const book of filteredBooks) {
+      let label = '';
+      let order = 0;
+      switch (groupBy) {
+        case 'genre':
+          label = book.genre || 'Uncategorized';
+          break;
+        case 'releaseDate': {
+          const releaseDate = getBookReleaseDate(book);
+          label = releaseDate ? `${releaseDate.getFullYear()}` : 'Date not recorded';
+          order = releaseDate ? -releaseDate.getFullYear() : Number.MAX_SAFE_INTEGER;
+          break;
+        }
+        case 'length':
+          if (book.wordCount < 1000) {
+            label = 'Short (under 1,000 words)';
+            order = 0;
+          } else if (book.wordCount < 5000) {
+            label = 'Medium (1,000-4,999 words)';
+            order = 1;
+          } else {
+            label = 'Long (5,000+ words)';
+            order = 2;
+          }
+          break;
+        case 'author':
+          label = book.authorName || 'Unknown author';
+          break;
+        case 'rating': {
+          const summary = getReviewSummary(reviewsByBook[book.bookId]);
+          const roundedRating = summary ? Math.round(summary.average) : 0;
+          label = roundedRating
+            ? `${roundedRating} star${roundedRating === 1 ? '' : 's'}`
+            : 'Not rated';
+          order = roundedRating ? 5 - roundedRating : 6;
+          break;
+        }
+        default:
+          label = searchQuery ? 'Search results' : 'All books';
+      }
+      const existing = groups.get(label);
+      if (existing) existing.books.push(book);
+      else groups.set(label, { label, order, books: [book] });
+    }
+    return [...groups.values()]
+      .sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
+      .map((group) => ({
+        ...group,
+        books: [...group.books].sort((a, b) => a.title.localeCompare(b.title)),
+      }));
+  }, [filteredBooks, groupBy, reviewsByBook, searchQuery]);
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-10 space-y-12">
@@ -79,7 +268,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               onClick={onGoToStudio}
               className="px-5 py-2.5 text-sm font-medium border border-[#D6CEBE] bg-[#F3EFE6] text-[#1C1917] rounded-md hover:bg-[#EBE6DF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Open Writer Studio
+              Start Writing
             </button>
           </div>
         </div>
@@ -148,7 +337,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       {/* Catalog Filter Bar */}
       <section className="space-y-8">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="space-y-4">
           <div>
             <h2 className="font-display text-2xl font-medium text-[#1C1917]">
               Curated Anthology &amp; Community Press
@@ -158,7 +347,64 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F3EFE6] border border-[#E2DACB] rounded-md">
+          <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                setSearchQuery(searchInput.trim());
+              }}
+              role="search"
+              className="flex flex-1 items-center gap-2"
+            >
+              <label className="flex flex-1 items-center gap-2 px-3 py-2 bg-white border border-[#D6CEBE] rounded-md">
+                <Search className="w-4 h-4 text-[#787066] shrink-0" />
+                <input
+                  type="search"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  placeholder="Search title, author, type..."
+                  aria-label="Search books"
+                  className="w-full bg-transparent text-sm outline-none"
+                />
+              </label>
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-medium bg-[#14532D] text-white rounded-md hover:bg-[#0F3F22] cursor-pointer"
+              >
+                Search
+              </button>
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput('');
+                    setSearchQuery('');
+                  }}
+                  className="px-2 py-2 text-xs text-[#575049] underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </form>
+
+            <label className="flex items-center gap-2 text-xs text-[#575049] whitespace-nowrap">
+              <span>Group by</span>
+              <select
+                value={groupBy}
+                onChange={(event) => setGroupBy(event.target.value as GroupOption)}
+                className="px-3 py-2 bg-white border border-[#D6CEBE] rounded-md text-sm"
+              >
+                <option value="none">No grouping</option>
+                <option value="genre">Type</option>
+                <option value="releaseDate">Release date</option>
+                <option value="length">Length</option>
+                <option value="author">Author</option>
+                <option value="rating">Rating</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F3EFE6] border border-[#E2DACB] rounded-md w-fit max-w-full">
             {FILTER_TABS.map((tab) => {
               const active = activeFilter === tab.id;
               return (
@@ -179,50 +425,133 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           </div>
         </div>
 
+        {recommendedBooks.length > 0 && activeFilter === 'all' && !searchQuery && (
+          <section aria-label="Recommended books" className="space-y-4">
+            <div>
+              <h3 className="font-display text-xl font-medium text-[#1C1917]">Picked for you</h3>
+              <p className="text-sm text-[#575049] mt-1">Based on your preferred book types in Account settings.</p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+              {recommendedBooks.map((book) => (
+                <BookGridCard
+                  key={book.bookId}
+                  book={book}
+                  unlock={unlocks[book.bookId]}
+                  isOffline={Boolean(offlineEntries[book.bookId])}
+                  reviewSummary={getReviewSummary(reviewsByBook[book.bookId])}
+                  onOpenBook={onOpenBook}
+                  onReviewBook={openReviews}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
         {filteredBooks.length === 0 ? (
           <div className="border border-[#E2DACB] bg-white p-10 text-center space-y-3">
             <HardDriveDownload className="w-6 h-6 text-[#787066] mx-auto" />
-            <p className="font-display text-lg text-[#1C1917]">No editions in this shelf yet</p>
+            <p className="font-display text-lg text-[#1C1917]">
+              {searchQuery ? 'No books match your search' : 'No editions in this shelf yet'}
+            </p>
             <p className="text-sm text-[#575049] max-w-md mx-auto">
-              Unlock an edition for reading or audio and save it for offline access, or switch back to All Editions.
+              {searchQuery
+                ? 'Try another title, author, or type, or clear your search.'
+                : 'Unlock an edition for reading or audio and save it for offline access, or switch back to All Editions.'}
             </p>
             <button
               type="button"
-              onClick={() => setActiveFilter('all')}
+              onClick={() => {
+                setActiveFilter('all');
+                setSearchInput('');
+                setSearchQuery('');
+              }}
               className="px-4 py-2 text-xs font-medium bg-[#14532D] text-white rounded-md cursor-pointer"
             >
-              Show All Editions
+              Show All Books
             </button>
           </div>
         ) : (
           <div className="space-y-10">
-            {/* Lead Story Feature */}
-            {leadBook && (
-              <BookLeadCard
-                book={leadBook}
-                unlock={unlocks[leadBook.bookId]}
-                isOffline={Boolean(offlineEntries[leadBook.bookId])}
-                onOpenBook={onOpenBook}
-              />
+            {groupBy === 'rating' && ratingGroupsLoading && (
+              <p role="status" className="text-sm text-[#575049]">Loading reader ratings...</p>
             )}
-
-            {/* Secondary Grid */}
-            {secondaryBooks.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 pt-2">
-                {secondaryBooks.map((book) => (
+            {ratingGroupError && (
+              <p role="alert" className="text-xs text-[#991B1B]">{ratingGroupError}</p>
+            )}
+            {groupBy === 'none' && !searchQuery ? (
+              <>
+                {leadBook && (
+                  <BookLeadCard
+                    book={leadBook}
+                    unlock={unlocks[leadBook.bookId]}
+                    isOffline={Boolean(offlineEntries[leadBook.bookId])}
+                    reviewSummary={getReviewSummary(reviewsByBook[leadBook.bookId])}
+                    onOpenBook={onOpenBook}
+                    onReviewBook={openReviews}
+                  />
+                )}
+                {secondaryBooks.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 pt-2">
+                    {secondaryBooks.map((book) => (
+                      <BookGridCard
+                        key={book.bookId}
+                        book={book}
+                        unlock={unlocks[book.bookId]}
+                        isOffline={Boolean(offlineEntries[book.bookId])}
+                        reviewSummary={getReviewSummary(reviewsByBook[book.bookId])}
+                        onOpenBook={onOpenBook}
+                        onReviewBook={openReviews}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              groupedBooks.map((group) => (
+                <section key={group.label} className="space-y-4">
+                  <div className="flex items-baseline justify-between gap-3 border-b border-[#E2DACB] pb-2">
+                    <h3 className="font-display text-xl font-medium text-[#1C1917]">{group.label}</h3>
+                    <span className="text-xs text-[#787066]">
+                      {group.books.length} {group.books.length === 1 ? 'book' : 'books'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                    {group.books.map((book) => (
                   <BookGridCard
                     key={book.bookId}
                     book={book}
                     unlock={unlocks[book.bookId]}
                     isOffline={Boolean(offlineEntries[book.bookId])}
+                    reviewSummary={getReviewSummary(reviewsByBook[book.bookId])}
                     onOpenBook={onOpenBook}
+                    onReviewBook={openReviews}
                   />
-                ))}
-              </div>
+                    ))}
+                  </div>
+                </section>
+              ))
             )}
           </div>
         )}
       </section>
+      {reviewBook && (
+        <BookReviewsDialog
+          key={reviewBook.bookId}
+          book={reviewBook}
+          reviews={reviewsByBook[reviewBook.bookId] ?? []}
+          isLoading={loadingReviewsFor === reviewBook.bookId}
+          error={reviewError}
+          profile={profile}
+          onRequireAuth={onRequireAuth}
+          onSaveReview={handleSaveReview}
+          onClose={() => {
+            reviewRequestId.current += 1;
+            setReviewBook(null);
+            setLoadingReviewsFor(null);
+            setReviewError(null);
+          }}
+        />
+      )}
     </div>
   );
 };
@@ -231,10 +560,32 @@ interface CardProps {
   book: Book;
   unlock?: UserUnlock;
   isOffline: boolean;
+  reviewSummary?: { average: number; count: number } | null;
   onOpenBook: (book: Book, initialView: 'read' | 'audio') => void;
+  onReviewBook: (book: Book) => void;
 }
 
-const BookLeadCard: React.FC<CardProps> = ({ book, unlock, isOffline, onOpenBook }) => {
+function RatingSummary({ summary }: { summary?: { average: number; count: number } | null }) {
+  if (!summary) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1 text-xs text-[#92400E]"
+      aria-label={`${summary.average.toFixed(1)} out of 5 from ${summary.count} reviews`}
+    >
+      <Star className="w-3.5 h-3.5" fill="currentColor" />
+      {summary.average.toFixed(1)} ({summary.count})
+    </span>
+  );
+}
+
+const BookLeadCard: React.FC<CardProps> = ({
+  book,
+  unlock,
+  isOffline,
+  reviewSummary,
+  onOpenBook,
+  onReviewBook,
+}) => {
   const [imgErr, setImgErr] = useState(false);
 
   return (
@@ -279,6 +630,7 @@ const BookLeadCard: React.FC<CardProps> = ({ book, unlock, isOffline, onOpenBook
             {book.title}
           </h3>
           <p className="text-sm text-[#575049]">By {book.authorName}</p>
+          <RatingSummary summary={reviewSummary} />
           <p className="font-prose text-base text-[#575049] leading-relaxed max-w-2xl">
             {book.synopsis}
           </p>
@@ -299,7 +651,7 @@ const BookLeadCard: React.FC<CardProps> = ({ book, unlock, isOffline, onOpenBook
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => onOpenBook(book, 'read')}
@@ -316,6 +668,13 @@ const BookLeadCard: React.FC<CardProps> = ({ book, unlock, isOffline, onOpenBook
               <Headphones className="w-3.5 h-3.5" />
               Listen &amp; Script
             </button>
+            <button
+              type="button"
+              onClick={() => onReviewBook(book)}
+              className="px-4 py-2 text-xs font-medium border border-[#D6CEBE] bg-white text-[#1C1917] rounded-md hover:bg-[#F3EFE6] whitespace-nowrap cursor-pointer"
+            >
+              Rate &amp; Review
+            </button>
           </div>
         </div>
       </div>
@@ -323,7 +682,14 @@ const BookLeadCard: React.FC<CardProps> = ({ book, unlock, isOffline, onOpenBook
   );
 };
 
-const BookGridCard: React.FC<CardProps> = ({ book, unlock, isOffline, onOpenBook }) => {
+const BookGridCard: React.FC<CardProps> = ({
+  book,
+  unlock,
+  isOffline,
+  reviewSummary,
+  onOpenBook,
+  onReviewBook,
+}) => {
   const [imgErr, setImgErr] = useState(false);
 
   return (
@@ -362,6 +728,7 @@ const BookGridCard: React.FC<CardProps> = ({ book, unlock, isOffline, onOpenBook
             {book.title}
           </h3>
           <p className="text-xs text-[#575049]">By {book.authorName}</p>
+          <RatingSummary summary={reviewSummary} />
           <p className="font-prose text-sm text-[#575049] leading-relaxed line-clamp-3">
             {book.synopsis}
           </p>
@@ -395,6 +762,13 @@ const BookGridCard: React.FC<CardProps> = ({ book, unlock, isOffline, onOpenBook
             Listen
           </button>
         </div>
+        <button
+          type="button"
+          onClick={() => onReviewBook(book)}
+          className="w-full px-3 py-2 text-xs font-medium border border-[#D6CEBE] bg-white text-[#1C1917] rounded-md hover:bg-[#F3EFE6] cursor-pointer"
+        >
+          Rate &amp; Review
+        </button>
       </div>
     </article>
   );

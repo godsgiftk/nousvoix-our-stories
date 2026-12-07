@@ -18,6 +18,7 @@ export const CURATED_BOOKS: Book[] = [
     genre: 'Highland Heritage',
     regionalCadence: 'Buea (Mount Fako)',
     language: 'Cameroonian Pidgin English (CamPE)',
+    originalLanguage: 'English',
     synopsis:
       'High along the misty volcanic paths of Buea, a young apprentice learns how elders read the mountain rain, care for healing leaves, and keep community promises.',
     coverUrl: '/src/assets/images/cover_mount_fako_rain_1796571090683.jpg',
@@ -84,6 +85,7 @@ export const CURATED_BOOKS: Book[] = [
     genre: 'Family & Craft',
     regionalCadence: 'Bamenda (Grassfields)',
     language: 'Cameroonian Pidgin English (CamPE)',
+    originalLanguage: 'English',
     synopsis:
       'Along the red-earth footpaths descending toward Bamenda Main Market, young Nayah carries her grandmother’s woven raffia baskets and discovers how every stitch holds family memory.',
     coverUrl: '/src/assets/images/cover_bamenda_market_dawn_1796571091111.jpg',
@@ -135,6 +137,7 @@ export const CURATED_BOOKS: Book[] = [
     genre: 'Coastal Chronicles',
     regionalCadence: 'Limbe (Coastal)',
     language: 'Cameroonian Pidgin English (CamPE)',
+    originalLanguage: 'English',
     synopsis:
       'Along the volcanic black sands of Limbe, two cousins repair their father’s painted pirogue and learn how patience at sea mirrors kindness back on shore.',
     coverUrl: '/src/assets/images/cover_limbe_atlantic_tides_1796571091274.jpg',
@@ -186,6 +189,7 @@ export const CURATED_BOOKS: Book[] = [
     genre: 'Agrarian Prose',
     regionalCadence: 'Kumba (Meme)',
     language: 'Cameroonian Pidgin English (CamPE)',
+    originalLanguage: 'English',
     synopsis:
       'In a shaded cocoa cooperative outside Kumba, a young bookkeeper turns careful numbers and honest cooperation into a village library for every child.',
     coverUrl: '/src/assets/images/cover_kumba_cocoa_grove_1796571091241.jpg',
